@@ -53,17 +53,6 @@ That’s it — no setup needed.
 
 This project is deployed using **Vercel**.
 
-To deploy your own:
-- Push to GitHub
-- Import the repo into Vercel
-- Click deploy
-
----
-
-## ⚠️ Note About API Key
-
-Do NOT include your OpenAI API key directly in this project if it is public.
-
 ---
 
 ## 👩‍💻 Author
