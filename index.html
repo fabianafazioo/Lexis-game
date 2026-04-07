@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>LEXIS — Word Duel</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg:#0f0e0c; --surface:#1a1916; --surface2:#242220; --border:rgba(255,255,255,.08);
+      --gold:#c9a84c; --gold-light:#e8c97a; --gold-dim:rgba(201,168,76,.15);
+      --blue:#4a8fc4; --green:#5a9e72; --text:#f0ede6; --text-dim:#a7a39a; --text-muted:#5d5a55;
+      --tile-bg:#d4b896; --tile-text:#1a1410; --tile-shadow:#8a6a40; --board-bg:#1e2d1e; --board-line:rgba(255,255,255,.06);
+      --board-size:min(78vw, calc(100vh - 230px), 760px); --cell-size:calc(var(--board-size) / 15);
+    }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body {
+      background:var(--bg); color:var(--text); font-family:'DM Sans',sans-serif; min-height:100vh; overflow-x:hidden;
+    }
+    header {
+      display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:1rem 1.1rem;
+      border-bottom:1px solid var(--border); background:var(--surface); position:sticky; top:0; z-index:30;
+    }
+    .logo { font-family:'Playfair Display',serif; font-size:clamp(1.15rem,2vw,1.7rem); font-weight:900; letter-spacing:.14em; color:var(--gold); text-transform:uppercase; }
+    .logo span { display:block; font-family:'DM Sans',sans-serif; font-size:.74rem; letter-spacing:.05em; color:var(--text-dim); margin-top:.3rem; }
+    .header-right { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; justify-content:flex-end; }
+    .api-btn,.top-btn,.rack-action-btn,.btn,.modal-btn {
+      border-radius:10px; cursor:pointer; transition:.18s ease; font-weight:600;
+    }
+    .api-btn,.top-btn {
+      background:var(--gold-dim); border:1px solid rgba(201,168,76,.28); color:var(--gold);
+      padding:.6rem .85rem; font-size:.76rem;
+    }
+    .top-btn { background:transparent; color:var(--text-dim); border-color:var(--border); }
+    .top-btn:hover,.rack-action-btn:hover,.btn:hover,.modal-btn-ghost:hover { border-color:rgba(255,255,255,.2); color:var(--text); }
+    .api-btn:hover,.modal-btn-primary:hover { background:rgba(201,168,76,.22); }
+    .thinking-bar { display:none; font-family:'DM Mono',monospace; color:var(--blue); font-size:.7rem; border:1px solid rgba(74,143,196,.22); background:rgba(74,143,196,.08); padding:.5rem .7rem; border-radius:8px; }
+    .thinking-bar.active { display:inline-block; animation:pulse 1.2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:.55;} 50%{opacity:1;} }
+
+    .game-layout { display:grid; grid-template-columns:250px minmax(0,1fr) 290px; min-height:calc(100vh - 82px); }
+    .sidebar-left,.sidebar-right { background:var(--surface); overflow:auto; }
+    .sidebar-left { border-right:1px solid var(--border); padding:1rem; display:flex; flex-direction:column; gap:.95rem; }
+    .sidebar-right { border-left:1px solid var(--border); display:flex; flex-direction:column; }
+    .score-grid { display:grid; gap:.8rem; }
+    .score-panel { background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:.9rem; }
+    .score-panel.active-turn { border-color:rgba(201,168,76,.35); background:rgba(201,168,76,.06); }
+    .score-panel.ai-panel.active-turn { border-color:rgba(74,143,196,.35); background:rgba(74,143,196,.08); }
+    .score-label { font-size:.64rem; text-transform:uppercase; letter-spacing:.12em; color:var(--text-muted); font-family:'DM Mono',monospace; margin-bottom:.22rem; }
+    .score-name { font-size:.94rem; color:var(--text-dim); margin-bottom:.28rem; }
+    .score-num { font-family:'Playfair Display',serif; font-size:2.2rem; color:var(--gold); line-height:1; }
+    .ai-panel .score-num { color:var(--blue); }
+    .turn-indicator,.status-indicator,.tiles-left,.rules-card,.mode-note { border-radius:12px; }
+    .turn-indicator {
+      font-family:'DM Mono',monospace; font-size:.76rem; letter-spacing:.08em; text-align:center;
+      padding:.75rem .9rem; background:var(--gold-dim); color:var(--gold); border:1px solid rgba(201,168,76,.25);
+    }
+    .turn-indicator.ai-turn { background:rgba(74,143,196,.1); color:var(--blue); border-color:rgba(74,143,196,.25); }
+    .status-indicator { padding:.75rem .9rem; font-size:.82rem; color:var(--text); background:rgba(255,255,255,.03); border:1px solid var(--border); line-height:1.45; }
+    .tiles-left { font-size:.72rem; font-family:'DM Mono',monospace; color:var(--text-muted); text-align:center; letter-spacing:.06em; padding:.55rem .7rem; background:rgba(255,255,255,.02); border:1px solid var(--border); }
+    .section-title { font-size:.62rem; text-transform:uppercase; letter-spacing:.15em; color:var(--text-muted); font-family:'DM Mono',monospace; margin-bottom:.55rem; }
+    .rules-card,.mode-note { background:rgba(255,255,255,.03); border:1px solid var(--border); padding:.85rem; }
+    .rules-card ol { padding-left:1.1rem; display:grid; gap:.45rem; color:var(--text-dim); line-height:1.45; font-size:.79rem; }
+    .mode-note,.small-note,.legend-text { color:var(--text-dim); font-size:.78rem; line-height:1.5; }
+    .legend-item { display:flex; align-items:center; gap:8px; margin-bottom:7px; }
+    .legend-square { width:18px; height:18px; border-radius:4px; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:8px; color:#fff; font-family:'DM Mono',monospace; font-weight:500; }
+    .btn { width:100%; padding:.78rem; background:transparent; border:1px solid var(--border); color:var(--text-dim); font-size:.84rem; }
+
+    .board-area { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:1rem; gap:1rem; min-width:0; }
+    #board {
+      display:grid; grid-template-columns:repeat(15,var(--cell-size)); grid-template-rows:repeat(15,var(--cell-size)); gap:2px;
+      background:#0a0d0a; padding:10px; border-radius:16px; border:1px solid rgba(255,255,255,.06); box-shadow:0 0 60px rgba(0,0,0,.55);
+      max-width:100%; overflow:auto;
+    }
+    .cell {
+      width:var(--cell-size); height:var(--cell-size); border-radius:4px; display:flex; align-items:center; justify-content:center;
+      position:relative; user-select:none; font-family:'DM Mono',monospace; font-size:clamp(7px, calc(var(--cell-size) * .18), 10px); line-height:1.05; text-align:center;
+      transition:transform .12s;
+    }
+    .cell.clickable { cursor:pointer; }
+    .cell.clickable:hover { transform:scale(1.04); }
+    .cell.normal { background:var(--board-bg); color:var(--board-line); border:1px solid var(--board-line); }
+    .cell.tw { background:#3a1410; color:#e06050; border:1px solid rgba(212,80,58,.3); }
+    .cell.dw { background:#2e1818; color:#c07070; border:1px solid rgba(192,112,112,.25); }
+    .cell.tl { background:#101c2e; color:#608ab0; border:1px solid rgba(74,143,196,.25); }
+    .cell.dl { background:#121828; color:#5070a8; border:1px solid rgba(90,126,184,.2); }
+    .cell.star { background:#1e200a; color:var(--gold); border:1px solid rgba(201,168,76,.3); font-size:clamp(12px, calc(var(--cell-size) * .45), 18px); }
+    .cell.preview { outline:2px solid var(--gold); outline-offset:-2px; }
+    .cell.has-tile { background:var(--tile-bg)!important; border:none!important; box-shadow:inset 0 -3px 0 var(--tile-shadow), 0 2px 6px rgba(0,0,0,.4); }
+    .cell.has-tile .tile-letter { font-family:'Playfair Display',serif; font-size:clamp(13px, calc(var(--cell-size) * .48), 18px); font-weight:700; color:var(--tile-text); line-height:1; }
+    .cell.has-tile .tile-val { position:absolute; bottom:3px; right:4px; font-size:clamp(6px, calc(var(--cell-size) * .16), 8px); font-family:'DM Mono',monospace; color:rgba(26,20,16,.6); }
+    .cell.player-flash { background:#c8b070!important; box-shadow:inset 0 -3px 0 #7a6030, 0 2px 10px rgba(200,176,112,.4)!important; }
+    .cell.ai-flash { background:#8ab0cc!important; box-shadow:inset 0 -3px 0 #4a6a8a, 0 2px 10px rgba(138,176,204,.35)!important; }
+
+    .rack-area { display:flex; flex-direction:column; align-items:center; gap:.75rem; width:min(100%,860px); }
+    .rack { display:flex; gap:6px; background:#16130f; padding:10px 14px; border-radius:14px; border:1px solid var(--border); min-height:72px; align-items:center; justify-content:center; flex-wrap:wrap; width:100%; max-width:540px; }
+    .rack-tile { width:clamp(42px, 6vw, 52px); height:clamp(52px, 7vw, 62px); background:var(--tile-bg); border-radius:7px; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer; position:relative; box-shadow:inset 0 -4px 0 var(--tile-shadow), 0 2px 8px rgba(0,0,0,.4); transition:transform .12s, box-shadow .12s; }
+    .rack-tile:hover { transform:translateY(-4px); box-shadow:inset 0 -4px 0 var(--tile-shadow), 0 8px 16px rgba(0,0,0,.5); }
+    .rack-tile.selected { transform:translateY(-7px); box-shadow:inset 0 -4px 0 var(--tile-shadow), 0 10px 18px rgba(201,168,76,.42); outline:2px solid var(--gold); }
+    .rack-tile .tile-letter { font-family:'Playfair Display',serif; font-size:clamp(20px,3vw,24px); font-weight:700; color:var(--tile-text); line-height:1; }
+    .rack-tile .tile-val { position:absolute; bottom:4px; right:5px; font-size:9px; font-family:'DM Mono',monospace; color:rgba(26,20,16,.55); }
+    .rack-actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+    .rack-action-btn { padding:.6rem .95rem; border:1px solid var(--border); background:transparent; color:var(--text-dim); font-size:.8rem; }
+    .rack-action-btn.primary { background:var(--gold); border-color:var(--gold); color:#1a1410; }
+    .rack-action-btn.primary:hover { background:var(--gold-light); color:#1a1410; }
+    .rack-action-btn:disabled { opacity:.4; cursor:not-allowed; }
+
+    .log-header { padding:1rem 1rem .85rem; border-bottom:1px solid var(--border); font-size:.62rem; text-transform:uppercase; letter-spacing:.15em; color:var(--text-muted); font-family:'DM Mono',monospace; }
+    #game-log { flex:1; overflow-y:auto; padding:.9rem; display:flex; flex-direction:column; gap:.5rem; }
+    .log-entry { font-size:.78rem; line-height:1.5; padding:.62rem .78rem; border-radius:10px; background:var(--surface2); border-left:3px solid transparent; }
+    .log-entry.player { border-left-color:var(--gold); }
+    .log-entry.ai { border-left-color:var(--blue); }
+    .log-entry.system { border-left-color:var(--text-muted); color:var(--text-muted); font-style:italic; }
+    .log-who { font-weight:700; font-size:.68rem; font-family:'DM Mono',monospace; margin-bottom:3px; }
+    .log-entry.player .log-who { color:var(--gold); } .log-entry.ai .log-who { color:var(--blue); }
+    .log-word { font-family:'Playfair Display',serif; font-weight:700; font-size:1rem; }
+    .log-pts { font-family:'DM Mono',monospace; font-size:.78rem; color:var(--green); }
+
+    .modal-overlay {
+      position:fixed; inset:0; background:rgba(0,0,0,.82); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; z-index:100; padding:1rem;
+    }
+    .modal-overlay.hidden { display:none; }
+    .modal { background:var(--surface); border:1px solid rgba(201,168,76,.28); border-radius:16px; padding:1.35rem; width:460px; max-width:100%; max-height:90vh; overflow:auto; }
+    .modal h2 { font-family:'Playfair Display',serif; font-size:1.45rem; color:var(--gold); margin-bottom:.45rem; }
+    .modal p { font-size:.86rem; color:var(--text-dim); line-height:1.6; margin-bottom:1rem; }
+    .modal input { width:100%; background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:.8rem 1rem; color:var(--text); font-family:'DM Mono',monospace; font-size:.82rem; outline:none; margin-bottom:.8rem; }
+    .modal-actions { display:flex; gap:.7rem; flex-wrap:wrap; }
+    .modal-btn { flex:1; min-width:130px; padding:.78rem; border:1px solid; font-size:.84rem; }
+    .modal-btn-primary { background:var(--gold); border-color:var(--gold); color:#1a1410; }
+    .modal-btn-ghost { background:transparent; border-color:var(--border); color:var(--text-dim); }
+    .home-points { display:grid; gap:.55rem; margin:.9rem 0 1rem; }
+    .home-points div { background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:10px; padding:.75rem .85rem; color:var(--text-dim); line-height:1.5; font-size:.84rem; }
+    .home-points strong { color:var(--text); }
+
+    @media (max-width:1180px) {
+      .game-layout { grid-template-columns:230px 1fr; }
+      .sidebar-right { grid-column:1 / -1; border-left:none; border-top:1px solid var(--border); min-height:220px; }
+    }
+    @media (max-width:860px) {
+      :root { --board-size:min(97vw, calc(100vh - 310px), 620px); --cell-size:max(18px, calc(var(--board-size) / 15)); }
+      header { padding:.85rem .8rem; align-items:flex-start; }
+      .game-layout { grid-template-columns:1fr; }
+      .sidebar-left,.sidebar-right { border:none; }
+      .sidebar-left { border-bottom:1px solid var(--border); }
+      .board-area { padding:.75rem .35rem calc(env(safe-area-inset-bottom) + 1rem); }
+      #board { padding:7px; border-radius:14px; }
+      .score-grid { grid-template-columns:1fr 1fr; }
+      .sidebar-left { gap:.75rem; padding:.8rem; }
+      .rules-card ol { font-size:.76rem; }
+      .rack { max-width:100%; padding:10px; }
+      .rack-actions { width:100%; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); }
+      .rack-action-btn { width:100%; }
+      .logo span { font-size:.68rem; }
+      .header-right { width:100%; justify-content:flex-start; }
+      .thinking-bar { order:3; }
+    }
+    @media (max-width:520px) {
+      :root { --board-size:min(99vw, calc(100vh - 330px), 520px); }
+      .modal { padding:1rem; border-radius:14px; }
+      .home-points div { font-size:.8rem; }
+      .score-num { font-size:1.9rem; }
+      .rack-tile { width:40px; height:50px; }
+      .rack-tile .tile-letter { font-size:20px; }
+      .rack-actions { grid-template-columns:1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="modal-overlay" id="home-modal">
+    <div class="modal">
+      <h2>How to Play LEXIS</h2>
+      <p>This is a simple word game. You play against the AI. Build real English words and score points. The game keeps going, so unfinished paths are allowed while you build toward a full word.</p>
+      <div class="home-points">
+        <div><strong>1.</strong> Tap a tile in your rack, then tap a square on the board.</div>
+        <div><strong>2.</strong> You place only <strong>one tile per turn</strong>.</div>
+        <div><strong>3.</strong> Only <strong>real words with 4 or more letters</strong> score points.</div>
+        <div><strong>4.</strong> Short or unfinished paths can stay on the board if they can still become a real word.</div>
+        <div><strong>5.</strong> No fake words, no acronyms, and no random letter chains.</div>
+      </div>
+      <div class="modal-actions">
+        <button class="modal-btn modal-btn-primary" onclick="startGame()">Start Game</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay hidden" id="blank-modal">
+    <div class="modal">
+      <h2>Blank Tile</h2>
+      <p>Choose a letter for your blank tile.</p>
+      <input type="text" id="blank-input" maxlength="1" placeholder="A" style="text-transform:uppercase;font-size:1.3rem;text-align:center;" />
+      <div class="modal-actions">
+        <button class="modal-btn modal-btn-primary" onclick="confirmBlank()">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay hidden" id="api-modal">
+    <div class="modal">
+      <h2>AI Settings</h2>
+      <p>The AI already works with built-in game logic, so it will always play back. You can still save an OpenAI key here if you want optional tie-break help, but the game does not depend on it.</p>
+      <input type="password" id="api-key-input" placeholder="sk-..." />
+      <div class="modal-actions">
+        <button class="modal-btn modal-btn-primary" onclick="saveApiKey()">Save Key</button>
+        <button class="modal-btn modal-btn-ghost" onclick="closeApiModal()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <header>
+    <div class="logo">LEXIS<span>Created by: Fabiana Fazio</span></div>
+    <div class="header-right">
+      <div class="thinking-bar" id="thinking-bar">⟳ AI is choosing a move...</div>
+      <button class="api-btn" onclick="openApiModal()">⚙ AI Settings</button>
+      <button class="top-btn" onclick="newGame()">New Game</button>
+    </div>
+  </header>
+
+  <div class="game-layout">
+    <aside class="sidebar-left">
+      <div class="score-grid">
+        <div class="score-panel active-turn" id="player-panel">
+          <div class="score-label">You</div>
+          <div class="score-name">Player</div>
+          <div class="score-num" id="player-score">0</div>
+        </div>
+        <div class="score-panel ai-panel" id="ai-panel">
+          <div class="score-label">Opponent</div>
+          <div class="score-name">AI</div>
+          <div class="score-num" id="ai-score">0</div>
+        </div>
+      </div>
+
+      <div class="turn-indicator" id="turn-indicator">YOUR TURN</div>
+      <div class="status-indicator" id="status-indicator">Build real words with 4+ letters</div>
+      <div class="tiles-left" id="tiles-left">0 tiles remaining</div>
+
+      <div class="rules-card">
+        <div class="section-title">How to Play</div>
+        <ol>
+          <li>Pick a tile from your rack.</li>
+          <li>Place one tile on the board each turn.</li>
+          <li>Keep building until a real word with 4+ letters is complete.</li>
+          <li>Fake words and acronyms are rejected.</li>
+          <li>The game ends only when the bag is empty and both players cannot continue.</li>
+        </ol>
+      </div>
+
+      <div class="mode-note">Important: unfinished word paths are allowed. You do <strong>not</strong> lose just because a word is not complete yet.</div>
+
+      <div>
+        <div class="section-title">Board Key</div>
+        <div class="legend-item"><div class="legend-square" style="background:#3a1410;color:#e06050">TW</div><div class="legend-text">Triple Word</div></div>
+        <div class="legend-item"><div class="legend-square" style="background:#2e1818;color:#c07070">DW</div><div class="legend-text">Double Word</div></div>
+        <div class="legend-item"><div class="legend-square" style="background:#101c2e;color:#608ab0">TL</div><div class="legend-text">Triple Letter</div></div>
+        <div class="legend-item"><div class="legend-square" style="background:#121828;color:#5070a8">DL</div><div class="legend-text">Double Letter</div></div>
+        <div class="legend-item"><div class="legend-square" style="background:#1e200a;color:#c9a84c">★</div><div class="legend-text">Center</div></div>
+      </div>
+    </aside>
+
+    <main class="board-area">
+      <div id="board"></div>
+      <div class="rack-area">
+        <div class="rack" id="rack"></div>
+        <div class="rack-actions">
+          <button class="rack-action-btn" onclick="shuffleRack()">Shuffle</button>
+          <button class="rack-action-btn" onclick="recallTiles()">Recall</button>
+          <button class="rack-action-btn" onclick="passTurn()">Pass</button>
+          <button class="rack-action-btn primary" id="play-btn" onclick="playWord()" disabled>Place Tile</button>
+        </div>
+      </div>
+    </main>
+
+    <aside class="sidebar-right">
+      <div class="log-header">Move History</div>
+      <div id="game-log"></div>
+    </aside>
+  </div>
+
+  <script>
+    const OPENAI_API_KEY = "";
+
+    const LETTER_VALUES = { A:1,B:3,C:3,D:2,E:1,F:4,G:2,H:4,I:1,J:8,K:5,L:1,M:3,N:1,O:1,P:3,Q:10,R:1,S:1,T:1,U:1,V:4,W:4,X:8,Y:4,Z:10,'_':0 };
+    const LETTER_DISTRIBUTION = [
+      ...Array(9).fill('A'), ...Array(2).fill('B'), ...Array(2).fill('C'), ...Array(4).fill('D'), ...Array(12).fill('E'),
+      ...Array(2).fill('F'), ...Array(3).fill('G'), ...Array(2).fill('H'), ...Array(9).fill('I'), ...Array(1).fill('J'),
+      ...Array(1).fill('K'), ...Array(4).fill('L'), ...Array(2).fill('M'), ...Array(6).fill('N'), ...Array(8).fill('O'),
+      ...Array(2).fill('P'), ...Array(1).fill('Q'), ...Array(6).fill('R'), ...Array(4).fill('S'), ...Array(6).fill('T'),
+      ...Array(4).fill('U'), ...Array(2).fill('V'), ...Array(2).fill('W'), ...Array(1).fill('X'), ...Array(2).fill('Y'), ...Array(1).fill('Z'), ...Array(2).fill('_')
+    ];
+    const PREMIUM = [
+      [1,0,0,4,0,0,0,1,0,0,0,4,0,0,1],[0,2,0,0,0,3,0,0,0,3,0,0,0,2,0],[0,0,2,0,0,0,4,0,4,0,0,0,2,0,0],
+      [4,0,0,2,0,0,0,4,0,0,0,2,0,0,4],[0,0,0,0,2,0,0,0,0,0,2,0,0,0,0],[0,3,0,0,0,3,0,0,0,3,0,0,0,3,0],
+      [0,0,4,0,0,0,4,0,4,0,0,0,4,0,0],[1,0,0,4,0,0,0,5,0,0,0,4,0,0,1],[0,0,4,0,0,0,4,0,4,0,0,0,4,0,0],
+      [0,3,0,0,0,3,0,0,0,3,0,0,0,3,0],[0,0,0,0,2,0,0,0,0,0,2,0,0,0,0],[4,0,0,2,0,0,0,4,0,0,0,2,0,0,4],
+      [0,0,2,0,0,0,4,0,4,0,0,0,2,0,0],[0,2,0,0,0,3,0,0,0,3,0,0,0,2,0],[1,0,0,4,0,0,0,1,0,0,0,4,0,0,1]
+    ];
+    const PREMIUM_LABELS = {1:'TW',2:'DW',3:'TL',4:'DL',5:'★'};
+    const PREMIUM_CLASSES = {0:'normal',1:'tw',2:'dw',3:'tl',4:'dl',5:'star'};
+
+    const WORDS = new Set(`ABLE ACID AGED ALSO AREA ARMY AWAY BABY BACK BALL BAND BANK BASE BATH BEAR BEAT BEEF BEEN BELL BELT BEST BILL BIRD BLOW BLUE BOAT BODY BOMB BOND BONE BOOK BOOM BOOT BORN BOSS BOTH BOWL BULK BURN BUSH BUSY CALL CALM CAME CAMP CARD CARE CASE CASH CAST CELL CHAT CHIP CITY CLUB COAL COAT CODE COLD COME COOK COOL COPE COPY CORE COST CREW CROP DARK DATA DATE DAWN DAYS DEAD DEAL DEAN DEAR DEBT DEEP DENY DESK DIAL DICE DIET DISC DISH DOCK DOES DOGS DONE DOOR DOWN DRAW DREW DROP DRUG DUAL DUCK DUST DUTY EACH EARN EASE EAST EASY EDGE ELSE EVEN EVER EVIL EXIT FACE FACT FAIL FAIR FALL FARM FAST FATE FEAR FEED FEEL FEET FILE FILM FIND FINE FIRE FIRM FISH FIVE FLAT FLOW FOOD FOOT FORK FORM FORT FOUR FREE FROM FUEL FULL FUND GAME GATE GAVE GEAR GIFT GIRL GIVE GLAD GOAL GOES GOLD GOLF GONE GOOD GRAB GRAY GREW GREY GROW GULF HAIR HALF HALL HAND HANG HARD HARM HATE HAVE HEAD HEAR HEAT HELP HERB HERE HERO HIDE HIGH HILL HIRE HOLD HOLE HOLY HOME HOOK HOPE HOUR HUGE HUNG HUNT HURT IDEA INTO IRON ITEM JACK JOIN JUMP JURY JUST KEEN KEEP KEPT KICK KIDS KILL KIND KING KNEE KNEW KNOW LACK LADY LAKE LAND LANE LAST LATE LEAD LEFT LESS LIFE LIFT LIKE LINE LINK LIST LIVE LOAD LOAN LOCK LOGO LONG LOOK LORD LOSE LOSS LOST LOVE LUCK MADE MAIL MAIN MAKE MALE MANY MARK MASS MATH MEAL MEAN MEAT MENU MERE MESS MILD MILK MIND MINE MISS MODE MOOD MOON MORE MOST MOVE MUCH MUST NAME NAVY NEAR NECK NEED NEWS NEXT NICE NINE NONE NOSE NOTE OKAY ONCE ONLY OPEN ORAL OVEN OVER PACK PAGE PAID PAIN PAIR PALM PARK PART PASS PATH PEAK PICK PINK PIPE PLAN PLAY PLOT PLUG PLUS POEM POET POLL POOL POOR PORT POST PULL PURE PUSH RACE RAIL RAIN RANK RATE READ REAL REAR REED RELY RENT REST RICE RICH RIDE RING RISE RISK ROAD ROCK ROLE ROLL ROOF ROOM ROOT ROSE RULE RUSH RUTH SAFE SAID SAIL SALE SALT SAME SAND SAVE SEAT SEED SEEK SEEM SEEN SELF SELL SEND SENT SHIP SHOP SHOT SHOW SHUT SICK SIDE SIGN SITE SIZE SKIN SLIP SLOW SNOW SOFT SOIL SOLD SOLE SOME SONG SOON SORT SOUL SPOT STAR STAY STEP STOP SUCH SUIT SURE TAKE TALE TALK TALL TANK TAPE TASK TEAM TELL TEND TERM TEST TEXT THAN THAT THEM THEN THEY THIN THIS TIDE TILL TIME TINY TOLD TONE TONY TOOL TOUR TOWN TREE TRIP TRUE TUNE TURN TYPE UNIT UPON USED USER VARY VAST VERY VIEW VOTE WAIT WAKE WALK WALL WANT WARM WASH WAVE WAYS WEAK WEAR WEEK WELL WENT WERE WEST WHAT WHEN WHOM WIDE WIFE WILD WILL WIND WINE WING WIRE WISE WISH WITH WOLF WOOD WORD WORE WORK YARD YEAR YOUR ZERO ABOUT ABOVE ABUSE ACTOR ACUTE ADMIT ADOPT ADULT AFTER AGAIN AGENT AGREE AHEAD ALARM ALBUM ALERT ALIKE ALIVE ALLOW ALONE ALONG ALTER AMONG ANGEL ANGER ANGLE ANGRY APART APPLE APPLY ARENA ARGUE ARISE ARRAY ASIDE ASSET AUDIO AVOID AWARE BADLY BAKER BASIC BASIS BEACH BEGAN BEGIN BEGUN BEING BELOW BENCH BILLY BIRTH BLACK BLAME BLIND BLOCK BLOOD BOARD BRAIN BRAND BREAD BREAK BREED BRICK BRIDE BRIEF BRING BROAD BROKE BROWN BUILD BUILT BUYER CABLE CARRY CATCH CAUSE CHAIN CHAIR CHART CHEAP CHECK CHEST CHIEF CHILD CHINA CHOSE CIVIL CLAIM CLASS CLEAN CLEAR CLERK CLICK CLOCK CLOSE COACH COAST COULD COUNT COURT COVER CRAFT CRASH CREAM CRIME CROSS CROWD CROWN CYCLE DAILY DANCE DATED DEALT DEATH DEBUT DELAY DEPTH DOING DOUBT DOZEN DRAFT DRAMA DREAM DRESS DRILL DRINK DRIVE EARLY EARTH EIGHT ELITE EMPTY ENEMY ENJOY ENTER ENTRY EQUAL ERROR EVENT EVERY EXACT EXIST EXTRA FAITH FALSE FAULT FIBER FIELD FIFTH FIFTY FIGHT FINAL FIRST FIXED FLASH FLEET FLOOR FOCUS FORCE FORTH FORTY FORUM FOUND FRAME FRANK FRAUD FRESH FRONT FRUIT FULLY FUNNY GIANT GIVEN GLASS GLOBE GOING GRACE GRADE GRAND GRANT GRASS GREAT GREEN GROSS GROUP GROWN GUARD GUESS GUEST GUIDE HAPPY HEART HEAVY HONEY HORSE HOTEL HOUSE HUMAN IDEAL IMAGE INDEX INNER INPUT ISSUE JAPAN JONES JUDGE KNIFE KNOCK KNOWN LABEL LARGE LASER LATER LAUGH LAYER LEARN LEAST LEAVE LEGAL LEVEL LIGHT LIMIT LOCAL LOGIC LOOSE LOWER LUNCH MAGIC MAJOR MAKER MARCH MARIA MATCH MAYBE MAYOR MEANT MEDIA METAL MIGHT MINOR MINUTE MIXED MODEL MONEY MONTH MOTOR MOUNT MOUSE MOUTH MOVIE MUSIC NEVER NEWLY NIGHT NOISE NORTH NOTED NOVEL NURSE OCCUR OCEAN OFFER OFTEN ORDER OTHER OUGHT PAINT PANEL PAPER PARTY PEACE PETER PHASE PHONE PHOTO PIECE PILOT PITCH PLACE PLAIN PLANE PLANT PLATE POINT POUND POWER PRESS PRICE PRIDE PRIME PRINT PRIOR PRIZE PROOF PROUD QUEEN QUICK QUIET QUITE RADIO RAISE RANGE RAPID RATIO REACH READY REFER RIGHT RIVAL RIVER ROUGH ROUND ROUTE ROYAL RURAL SCALE SCENE SCOPE SCORE SENSE SERVE SEVEN SHALL SHAPE SHARE SHARP SHEET SHELF SHELL SHIFT SHINE SHIRT SHOCK SHOES SHORT SHOWN SIDES SIGHT SINCE SKILL SLEEP SLIDE SMALL SMART SMILE SMITH SMOKE SOLID SOLVE SORRY SOUND SOUTH SPACE SPARE SPEAK SPEED SPEND SPENT SPLIT SPOKE SPORT STAFF STAGE STAKE STAND START STATE STEAM STEEL STICK STILL STOCK STONE STOOD STORE STORM STORY STRIP STUDY STUFF STYLE SUGAR SUITE SUPER SWEET TABLE TAKEN TASTE TAXES TEACH TEETH TERRY THANK THEME THERE THESE THICK THING THINK THIRD THOSE THREE THROW TIGHT TIMES TIRED TITLE TODAY TOPIC TOTAL TOUCH TOUGH TOWER TRACK TRADE TRAIN TREAT TREND TRIAL TRUCK TRULY TRUST TRUTH TWICE UNDER UNDUE UNION UNITY UNTIL UPPER URBAN USAGE USUAL VALID VALUE VIDEO VIRUS VISIT VITAL VOICE WASTE WATCH WATER WHEEL WHERE WHICH WHILE WHITE WHOLE WHOSE WOMAN WOMEN WORLD WORRY WORTH WOULD WRITE WRONG YIELD YOUNG`.split(/\s+/));
+    const PREFIXES = new Set();
+    for (const word of WORDS) for (let i = 2; i < word.length; i++) PREFIXES.add(word.slice(0, i));
+
+    let apiKey = OPENAI_API_KEY.trim();
+    let board = [];
+    let tileBag = [];
+    let playerRack = [];
+    let aiRack = [];
+    let playerScore = 0;
+    let aiScore = 0;
+    let isPlayerTurn = true;
+    let selectedRackIdx = null;
+    let previewMove = null;
+    let consecutivePasses = 0;
+    let firstMove = true;
+    let gameOver = false;
+    let blankCallback = null;
+
+    function initGameState() {
+      tileBag = shuffle([...LETTER_DISTRIBUTION]);
+      board = Array.from({ length: 15 }, () => Array(15).fill(null));
+      playerRack = drawTiles(7); aiRack = drawTiles(7);
+      playerScore = 0; aiScore = 0; isPlayerTurn = true; selectedRackIdx = null; previewMove = null; consecutivePasses = 0; firstMove = true; gameOver = false;
+      document.getElementById('game-log').innerHTML = '';
+      addLog('system', '', 'Game started. Build real words with 4 or more letters to score.');
+      renderBoard(); renderRack(); updateScores(); updateTurnUI(); updateStatus('Build real words with 4+ letters');
+    }
+    function startGame() { document.getElementById('home-modal').classList.add('hidden'); initGameState(); }
+    function newGame() { document.getElementById('home-modal').classList.remove('hidden'); }
+    function openApiModal() { document.getElementById('api-modal').classList.remove('hidden'); document.getElementById('api-key-input').value = apiKey || ''; }
+    function closeApiModal() { document.getElementById('api-modal').classList.add('hidden'); }
+    function saveApiKey() {
+      apiKey = document.getElementById('api-key-input').value.trim();
+      closeApiModal();
+      updateStatus(apiKey ? 'API key saved. AI still uses built-in logic first.' : 'AI works without an API key too.');
+    }
+    function updateStatus(text) { document.getElementById('status-indicator').textContent = text; }
+    function shuffle(arr) { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+    function drawTiles(n) { const out = []; for (let i = 0; i < n && tileBag.length > 0; i++) out.push(tileBag.pop()); return out; }
+    function rackDisplay(letter) { return letter === '_' ? '★' : letter; }
+
+    function renderBoard() {
+      const boardEl = document.getElementById('board'); boardEl.innerHTML = '';
+      for (let r = 0; r < 15; r++) {
+        for (let c = 0; c < 15; c++) {
+          const cell = document.createElement('div');
+          const ptype = PREMIUM[r][c];
+          cell.className = 'cell ' + PREMIUM_CLASSES[ptype];
+          cell.dataset.r = r; cell.dataset.c = c;
+          const tile = board[r][c];
+          const isPreview = previewMove && previewMove.row === r && previewMove.col === c;
+          if (tile) {
+            cell.classList.add('has-tile');
+            if (tile.flash === 'player') cell.classList.add('player-flash');
+            if (tile.flash === 'ai') cell.classList.add('ai-flash');
+            cell.innerHTML = `<span class="tile-letter">${tile.letter}</span><span class="tile-val">${tile.isBlank ? 0 : (LETTER_VALUES[tile.letter] || 0)}</span>`;
+          } else {
+            if (isPlayerTurn && !gameOver) { cell.classList.add('clickable'); cell.addEventListener('click', () => cellClick(r, c)); }
+            if (ptype !== 0) cell.textContent = PREMIUM_LABELS[ptype] || '';
+            if (isPreview) {
+              cell.classList.add('preview');
+              cell.innerHTML = `<span class="tile-letter" style="font-family:'Playfair Display',serif;font-size:17px;color:var(--gold);">${previewMove.displayLetter}</span>`;
+            }
+          }
+          boardEl.appendChild(cell);
+        }
+      }
+      document.getElementById('tiles-left').textContent = `${tileBag.length} tiles remaining`;
+      document.getElementById('play-btn').disabled = !(isPlayerTurn && previewMove && !gameOver);
+    }
+
+    function renderRack() {
+      const rackEl = document.getElementById('rack'); rackEl.innerHTML = '';
+      playerRack.forEach((letter, idx) => {
+        const tile = document.createElement('div');
+        tile.className = 'rack-tile' + (selectedRackIdx === idx ? ' selected' : '');
+        tile.innerHTML = `<span class="tile-letter">${rackDisplay(letter)}</span><span class="tile-val">${LETTER_VALUES[letter] || 0}</span>`;
+        tile.addEventListener('click', () => selectRackTile(idx));
+        rackEl.appendChild(tile);
+      });
+    }
+
+    function updateScores() { document.getElementById('player-score').textContent = playerScore; document.getElementById('ai-score').textContent = aiScore; }
+    function updateTurnUI() {
+      const ti = document.getElementById('turn-indicator'); const pp = document.getElementById('player-panel'); const ap = document.getElementById('ai-panel');
+      pp.classList.remove('active-turn'); ap.classList.remove('active-turn');
+      if (gameOver) { ti.textContent = 'GAME OVER'; ti.className = 'turn-indicator'; }
+      else if (isPlayerTurn) { ti.textContent = 'YOUR TURN'; ti.className = 'turn-indicator'; pp.classList.add('active-turn'); }
+      else { ti.textContent = 'AI TURN'; ti.className = 'turn-indicator ai-turn'; ap.classList.add('active-turn'); }
+      document.getElementById('play-btn').disabled = !(isPlayerTurn && previewMove && !gameOver);
+    }
+    function addLog(type, who, msg) {
+      const log = document.getElementById('game-log');
+      const entry = document.createElement('div'); entry.className = 'log-entry ' + type;
+      entry.innerHTML = (who ? `<div class="log-who">${who}</div>` : '') + msg; log.appendChild(entry); log.scrollTop = log.scrollHeight;
+    }
+
+    function selectRackTile(idx) {
+      if (!isPlayerTurn || gameOver) return;
+      selectedRackIdx = selectedRackIdx === idx ? null : idx;
+      previewMove = null;
+      renderRack(); renderBoard();
+    }
+    function cellClick(r, c) {
+      if (!isPlayerTurn || gameOver || board[r][c] || selectedRackIdx === null) return;
+      const letter = playerRack[selectedRackIdx];
+      if (letter === '_') {
+        blankCallback = (chosen) => { previewMove = { row:r, col:c, rackIdx:selectedRackIdx, origLetter:'_', displayLetter:chosen, isBlank:true }; renderBoard(); };
+        document.getElementById('blank-modal').classList.remove('hidden');
+        const input = document.getElementById('blank-input'); input.value = ''; input.focus();
+        return;
+      }
+      previewMove = { row:r, col:c, rackIdx:selectedRackIdx, origLetter:letter, displayLetter:letter, isBlank:false };
+      renderBoard();
+    }
+    function confirmBlank() {
+      const val = document.getElementById('blank-input').value.toUpperCase().trim();
+      if (!/^[A-Z]$/.test(val)) return;
+      document.getElementById('blank-modal').classList.add('hidden');
+      if (blankCallback) { blankCallback(val); blankCallback = null; }
+    }
+    function recallTiles() { previewMove = null; selectedRackIdx = null; renderRack(); renderBoard(); }
+    function shuffleRack() { if (!isPlayerTurn || gameOver) return; playerRack = shuffle(playerRack); recallTiles(); }
+
+    function getNeighbors(row, col) {
+      return [{r:row-1,c:col},{r:row+1,c:col},{r:row,c:col-1},{r:row,c:col+1}].filter(n => n.r >= 0 && n.r < 15 && n.c >= 0 && n.c < 15);
+    }
+    function validateSingleTilePlacement(row, col) {
+      if (board[row][col]) return { valid:false, reason:'That square is already occupied.' };
+      if (firstMove) return (row === 7 && col === 7) ? { valid:true } : { valid:false, reason:'The first tile must go on the center star.' };
+      const touching = getNeighbors(row, col).some(({r,c}) => board[r][c]);
+      return touching ? { valid:true } : { valid:false, reason:'Your tile must touch an existing tile.' };
+    }
+    function placeTileOnBoard(row, col, letter, isBlank, owner) { board[row][col] = { letter, isBlank, owner, flash:null }; }
+    function flashTile(row, col, owner) {
+      if (!board[row][col]) return;
+      board[row][col].flash = owner; renderBoard();
+      setTimeout(() => { if (board[row][col]) { board[row][col].flash = null; renderBoard(); } }, 900);
+    }
+    function collectWord(row, col, dr, dc) {
+      let sr = row, sc = col;
+      while (sr - dr >= 0 && sr - dr < 15 && sc - dc >= 0 && sc - dc < 15 && board[sr-dr][sc-dc]) { sr -= dr; sc -= dc; }
+      let er = row, ec = col;
+      while (er + dr >= 0 && er + dr < 15 && ec + dc >= 0 && ec + dc < 15 && board[er+dr][ec+dc]) { er += dr; ec += dc; }
+      const cells = []; let letters = ''; let r = sr, c = sc;
+      while (true) {
+        cells.push({ row:r, col:c, tile:board[r][c] }); letters += board[r][c].letter;
+        if (r === er && c === ec) break; r += dr; c += dc;
+      }
+      return { word:letters, cells, start:{ row:sr, col:sc }, end:{ row:er, col:ec }, dr, dc };
+    }
+    function getCandidateWordsFromPlacement(row, col) {
+      const words = []; const horiz = collectWord(row, col, 0, 1); const vert = collectWord(row, col, 1, 0);
+      if (horiz.word.length > 1) words.push(computeWordScore(horiz, row, col));
+      if (vert.word.length > 1) words.push(computeWordScore(vert, row, col));
+      return words;
+    }
+    function computeWordScore(wordObj, placedRow, placedCol) {
+      let score = 0, wordMult = 1;
+      for (const cell of wordObj.cells) {
+        let letterScore = LETTER_VALUES[cell.tile.letter] || 0;
+        if (cell.row === placedRow && cell.col === placedCol) {
+          const premium = PREMIUM[cell.row][cell.col];
+          if (premium === 3) letterScore *= 3; if (premium === 4) letterScore *= 2; if (premium === 1) wordMult *= 3; if (premium === 2 || premium === 5) wordMult *= 2;
+        }
+        score += letterScore;
+      }
+      return { ...wordObj, score:score * wordMult };
+    }
+    function isRealWord(word) { return WORDS.has(word.toUpperCase()); }
+    function canStillBecomeWord(fragment) {
+      const f = fragment.toUpperCase();
+      if (f.length < 2) return true;
+      if (PREFIXES.has(f)) return true;
+      for (const w of WORDS) if (w.includes(f)) return true;
+      return false;
+    }
+    function hasOpenEnd(wordObj) {
+      const br = wordObj.start.row - wordObj.dr, bc = wordObj.start.col - wordObj.dc;
+      const ar = wordObj.end.row + wordObj.dr, ac = wordObj.end.col + wordObj.dc;
+      const beforeOpen = br >= 0 && br < 15 && bc >= 0 && bc < 15 && !board[br][bc];
+      const afterOpen = ar >= 0 && ar < 15 && ac >= 0 && ac < 15 && !board[ar][ac];
+      return beforeOpen || afterOpen;
+    }
+    function evaluateMoveResult(row, col) {
+      const sequences = getCandidateWordsFromPlacement(row, col);
+      if (sequences.length === 0) return { score:0, scoringWords:[], unfinishedWords:[], invalidReason:null };
+      const scoringWords = []; const unfinishedWords = [];
+      for (const seq of sequences) {
+        const word = seq.word.toUpperCase();
+        if (isRealWord(word) && word.length >= 4) { scoringWords.push(seq); continue; }
+        if (isRealWord(word) && word.length < 4) { unfinishedWords.push(word); continue; }
+        const open = hasOpenEnd(seq);
+        if (open && canStillBecomeWord(word)) { unfinishedWords.push(word); continue; }
+        return { score:0, scoringWords:[], unfinishedWords:[], invalidReason:`That move creates <span class="log-word">${word}</span>, which is not a valid word path.` };
+      }
+      return { score:scoringWords.reduce((sum, w) => sum + w.score, 0), scoringWords, unfinishedWords, invalidReason:null };
+    }
+
+    async function playWord() {
+      if (!isPlayerTurn || gameOver || !previewMove) return;
+      const move = { ...previewMove };
+      const legal = validateSingleTilePlacement(move.row, move.col);
+      if (!legal.valid) { addLog('system', '', legal.reason); return; }
+      placeTileOnBoard(move.row, move.col, move.displayLetter, move.isBlank, 'player');
+      const result = evaluateMoveResult(move.row, move.col);
+      if (result.invalidReason) {
+        board[move.row][move.col] = null; addLog('system', '', result.invalidReason); renderBoard(); return;
+      }
+      playerRack.splice(move.rackIdx, 1); playerRack.push(...drawTiles(1));
+      selectedRackIdx = null; previewMove = null; consecutivePasses = 0; firstMove = false;
+      playerScore += result.score; updateScores(); renderRack(); renderBoard(); flashTile(move.row, move.col, 'player');
+      if (result.scoringWords.length > 0) {
+        addLog('player', 'You', `Placed <span class="log-word">${move.displayLetter}</span> and completed ${result.scoringWords.map(w => `<span class="log-word">${w.word}</span>`).join(', ')} for <span class="log-pts">+${result.score} pts</span>.`);
+        updateStatus('Nice move — you scored');
+      } else {
+        addLog('player', 'You', `Placed <span class="log-word">${move.displayLetter}</span>. No score yet, but the word path is still valid.`);
+        updateStatus('Good setup — AI is thinking');
+      }
+      if (checkGameOver()) return;
+      isPlayerTurn = false; updateTurnUI();
+      setTimeout(() => aiTurn(), 450);
+    }
+    function passTurn() {
+      if (!isPlayerTurn || gameOver) return;
+      recallTiles(); consecutivePasses++; addLog('player', 'You', 'Passed the turn.');
+      if (checkGameOver()) return;
+      isPlayerTurn = false; updateTurnUI(); updateStatus('AI is thinking');
+      setTimeout(() => aiTurn(), 350);
+    }
+
+    async function aiTurn() {
+      if (gameOver) return;
+      document.getElementById('thinking-bar').classList.add('active');
+      updateStatus('AI is choosing a move');
+      await new Promise(r => setTimeout(r, 120));
+      let move = chooseAIMove();
+      document.getElementById('thinking-bar').classList.remove('active');
+      if (!move || move.pass) {
+        consecutivePasses++; addLog('ai', 'AI', 'Passed the turn.');
+        if (checkGameOver()) return;
+        isPlayerTurn = true; updateTurnUI(); updateStatus('Your turn'); return;
+      }
+      placeTileOnBoard(move.row, move.col, move.displayLetter, move.isBlank, 'ai');
+      const result = evaluateMoveResult(move.row, move.col);
+      if (result.invalidReason) {
+        board[move.row][move.col] = null; consecutivePasses++; addLog('ai', 'AI', 'Skipped a risky move and passed.');
+        if (checkGameOver()) return;
+        isPlayerTurn = true; updateTurnUI(); updateStatus('Your turn'); renderBoard(); return;
+      }
+      aiRack.splice(move.rackIdx, 1); aiRack.push(...drawTiles(1)); aiScore += result.score; updateScores(); renderBoard(); flashTile(move.row, move.col, 'ai');
+      consecutivePasses = 0; firstMove = false;
+      if (result.scoringWords.length > 0) {
+        addLog('ai', 'AI', `Placed <span class="log-word">${move.displayLetter}</span> and completed ${result.scoringWords.map(w => `<span class="log-word">${w.word}</span>`).join(', ')} for <span class="log-pts">+${result.score} pts</span>.`);
+        updateStatus('AI scored — your turn');
+      } else {
+        addLog('ai', 'AI', `Placed <span class="log-word">${move.displayLetter}</span>. No score yet.`);
+        updateStatus('AI made a setup move — your turn');
+      }
+      if (checkGameOver()) return;
+      isPlayerTurn = true; updateTurnUI();
+    }
+
+    function chooseAIMove() {
+      const candidates = [];
+      for (let rackIdx = 0; rackIdx < aiRack.length; rackIdx++) {
+        const rackLetter = aiRack[rackIdx];
+        const lettersToTry = rackLetter === '_' ? 'ETAOINSHRDLUCMWFGYPBVKJXQZ'.split('') : [rackLetter];
+        for (let row = 0; row < 15; row++) {
+          for (let col = 0; col < 15; col++) {
+            const legal = validateSingleTilePlacement(row, col);
+            if (!legal.valid || board[row][col]) continue;
+            for (const letter of lettersToTry) {
+              placeTileOnBoard(row, col, letter, rackLetter === '_', 'ai');
+              const result = evaluateMoveResult(row, col);
+              board[row][col] = null;
+              if (result.invalidReason) continue;
+              const centerDist = Math.abs(row - 7) + Math.abs(col - 7);
+              const touchCount = getNeighbors(row, col).filter(({r,c}) => board[r][c]).length;
+              const heuristic = result.score * 100 + result.scoringWords.length * 40 + result.unfinishedWords.length * 10 + touchCount * 8 - centerDist;
+              candidates.push({ row, col, rackIdx, displayLetter:letter, isBlank:rackLetter === '_', score:result.score, scoringWords:result.scoringWords, unfinishedWords:result.unfinishedWords, heuristic });
+            }
+          }
+        }
+      }
+      if (!candidates.length) return { pass:true };
+      candidates.sort((a, b) => b.heuristic - a.heuristic);
+      return candidates[0];
+    }
+
+    function checkGameOver() {
+      const noTileSupply = tileBag.length === 0;
+      const noMovesLikely = consecutivePasses >= 2;
+      if (!noTileSupply && !noMovesLikely) return false;
+      gameOver = true; updateTurnUI();
+      let msg = 'Game over. '; if (playerScore > aiScore) msg += 'You win!'; else if (aiScore > playerScore) msg += 'AI wins.'; else msg += 'It is a tie.';
+      addLog('system', '', msg); updateStatus(msg); return true;
+    }
+
+    document.getElementById('blank-input').addEventListener('keydown', e => { if (e.key === 'Enter') confirmBlank(); });
+    document.getElementById('home-modal').classList.remove('hidden');
+  </script>
+</body>
+</html>
